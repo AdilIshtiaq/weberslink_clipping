@@ -32,3 +32,4 @@ docs/youtube-provider-registry*.json
 # Video maker: private key and generated video
 tools/video-maker/pexels_key.txt
 tools/video-maker/video.mp4
+tools/video-maker/dist/
