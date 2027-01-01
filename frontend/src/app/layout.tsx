@@ -47,9 +47,9 @@ export async function generateMetadata(): Promise<Metadata> {
   },
   description: t("description"),
   metadataBase: new URL(getSiteUrl()),
-  applicationName: "SupoClip",
-  authors: [{ name: "SupoClip Team", url: getSiteUrl() }],
-  creator: "SupoClip Team",
+  applicationName: "Weberslink",
+  authors: [{ name: "Weberslink Team", url: getSiteUrl() }],
+  creator: "Weberslink Team",
   publisher: COMPANY_NAME,
   category: t("category"),
   icons: {
@@ -61,7 +61,7 @@ export async function generateMetadata(): Promise<Metadata> {
   openGraph: {
     title: t("title"),
     description: t("openGraphDescription"),
-    siteName: "SupoClip",
+    siteName: "Weberslink",
     type: "website",
   },
   twitter: {

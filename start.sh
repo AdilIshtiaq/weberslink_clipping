@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# SupoClip - Quick Start Script
-# This script helps you start SupoClip with a single command
+# Weberslink - Quick Start Script
+# This script helps you start Weberslink with a single command
 
 set -e  # Exit on error
 
@@ -12,7 +12,7 @@ YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
 echo "============================================"
-echo "  SupoClip - AI Video Clipping Tool"
+echo "  Weberslink - AI Video Clipping Tool"
 echo "============================================"
 echo ""
 
@@ -60,7 +60,7 @@ if [ "${LLM:-}" = "ollama:" ]; then
     echo "Use a value like LLM=ollama:gpt-oss:20b"
     echo ""
 elif [[ "${LLM:-}" == ollama:* ]] && [ -z "${OLLAMA_BASE_URL:-}" ]; then
-    echo "Ollama base URL is not set; SupoClip will use its local/Docker default."
+    echo "Ollama base URL is not set; Weberslink will use its local/Docker default."
     echo ""
 fi
 
@@ -100,7 +100,7 @@ else
     DOCKER_COMPOSE="docker-compose"
 fi
 
-echo -e "${GREEN}Starting SupoClip...${NC}"
+echo -e "${GREEN}Starting Weberslink...${NC}"
 echo ""
 
 # Build and start containers
@@ -111,7 +111,7 @@ echo ""
 $DOCKER_COMPOSE up -d --build
 
 echo ""
-echo -e "${GREEN}SupoClip is starting up!${NC}"
+echo -e "${GREEN}Weberslink is starting up!${NC}"
 echo ""
 echo "Services will be available at:"
 echo "  - Frontend:  $FRONTEND_LOCAL_URL"

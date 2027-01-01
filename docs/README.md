@@ -1,6 +1,6 @@
-# SupoClip Documentation
+# Weberslink Documentation
 
-This directory is the canonical documentation hub for SupoClip.
+This directory is the canonical documentation hub for Weberslink.
 
 If you are new to the project, start here:
 
@@ -51,9 +51,9 @@ If you are new to the project, start here:
   - Auth, fonts, billing, and YouTube issues
   - Performance and recovery guidance
 
-## What SupoClip Is
+## What Weberslink Is
 
-SupoClip is an open-source AI video clipping application. It takes long-form videos, transcribes them, uses an LLM to select the most promising short segments, and renders vertical or source-aspect clips with subtitles and optional effects.
+Weberslink is an open-source AI video clipping application. It takes long-form videos, transcribes them, uses an LLM to select the most promising short segments, and renders vertical or source-aspect clips with subtitles and optional effects.
 
 The current repository snapshot includes:
 
