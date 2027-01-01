@@ -1,0 +1,10 @@
+WEBERSLINK - HOW TO START (Windows)
+
+You need: 16 GB RAM recommended (8 GB minimum), about 20 GB free disk, internet.
+
+1. Right-click the zip, "Extract All".
+2. Install Docker Desktop (docker.com), restart the PC.
+3. Double-click START. The first time, paste two keys into Notepad, save and close.
+4. Wait. Your browser opens Weberslink. Create an account and upload a video.
+
+To stop it, double-click STOP.
