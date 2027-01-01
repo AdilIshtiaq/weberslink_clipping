@@ -1,17 +1,10 @@
 """Turn a script into a vertical video with a voiceover, footage and captions.
 
-    uv run --with edge-tts python scripts/script_to_video.py script.txt -o video.mp4
+Double-click START.bat on Windows (see README.txt). Each non-empty line of
+script.txt is one scene; ``[search words]`` at the start picks its footage.
 
-Each non-empty line of the script is one scene. Start a line with ``[search words]``
-(in English) to say what footage it needs:
-
-    [busy market] Small shops are moving online.
-    [mobile phone] آج ہر دکان فون پر ہے۔
-
-Footage comes from ``--media`` (your own videos and images, used in order), else
-from Pexels when ``PEXELS_API_KEY`` is set, else a plain background. The voice is
-Microsoft Edge's read-aloud service through ``edge-tts``: free and keyless, but
-unofficial, so the script text is sent to Microsoft and it may stop working.
+The voice is Microsoft Edge's read-aloud service through ``edge-tts``: free and
+keyless, but unofficial, so the script text is sent to Microsoft.
 """
 
 from __future__ import annotations
@@ -20,19 +13,15 @@ import argparse
 import asyncio
 import re
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+try:  # START.bat installs a ready-made ffmpeg; otherwise use the system one.
+    import imageio_ffmpeg
 
-from src.broll import ensure_footage_file, search_footage  # noqa: E402
-from src.config import get_config  # noqa: E402
-from src.media.ffmpeg import (  # noqa: E402
-    build_final_video_encode_args,
-    ffprobe_duration,
-    subtitles_filter_fragment,
-)
+    FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+except ImportError:
+    FFMPEG = "ffmpeg"
 
 VOICES = {"en": "en-US-AriaNeural", "ur": "ur-PK-UzmaNeural"}
 IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -82,27 +71,38 @@ def build_captions(text: str, duration: float) -> str:
     ])
 
 
-def _ffmpeg(*args: str) -> None:
-    subprocess.run(["ffmpeg", "-y", "-v", "error", *args], check=True)
+def _ffmpeg(*args: str, folder: Path | None = None) -> None:
+    subprocess.run([FFMPEG, "-y", "-v", "error", *args], check=True, cwd=folder)
+
+
+def duration_of(path: Path) -> float:
+    report = subprocess.run(
+        [FFMPEG, "-hide_banner", "-i", str(path)],
+        capture_output=True, encoding="utf-8", errors="replace",
+    ).stderr
+    hours, minutes, seconds = re.search(r"Duration: (\d+):(\d+):([\d.]+)", report).groups()
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
 def render_scene(visual: Path | None, voice: Path, text: str, output: Path) -> None:
-    duration = ffprobe_duration(voice) + 0.3
+    duration = duration_of(voice) + 0.3
     captions = output.with_suffix(".ass")
     captions.write_text(build_captions(text, duration), encoding="utf-8")
     if visual is None:
         source = ["-f", "lavfi", "-i", "color=c=0x101828:s=1080x1920:r=30"]
     elif visual.suffix.lower() in IMAGES:
-        source = ["-loop", "1", "-i", str(visual)]
+        source = ["-loop", "1", "-i", str(visual.resolve())]
     else:
-        source = ["-stream_loop", "-1", "-i", str(visual)]
+        source = ["-stream_loop", "-1", "-i", str(visual.resolve())]
     _ffmpeg(
-        *source, "-i", str(voice),
+        *source, "-i", str(voice.resolve()),
         "-map", "0:v:0", "-map", "1:a:0", "-t", f"{duration:.3f}",
         "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-               f"setsar=1,{subtitles_filter_fragment(captions)}",
-        *build_final_video_encode_args(),
-        "-af", "apad", "-c:a", "aac", "-ar", "48000", "-ac", "2", str(output),
+               # A bare file name avoids escaping Windows paths in the filter.
+               f"setsar=1,subtitles={captions.name}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
+        "-af", "apad", "-c:a", "aac", "-ar", "48000", "-ac", "2", str(output.resolve()),
+        folder=output.parent,
     )
 
 
@@ -130,16 +130,34 @@ async def speak(text: str, voice: str, output: Path) -> None:
     await edge_tts.Communicate(text, voice).save(str(output))
 
 
-async def pexels_visual(keywords: str, used: set[int]) -> Path | None:
-    if not keywords or not get_config().pexels_api_key:
+async def pexels_visual(keywords: str, key: str, used: set[int], folder: Path) -> Path | None:
+    """The first unused portrait stock video for the search words, or None."""
+    if not keywords or not key:
         return None
-    for footage in await search_footage(keywords):
-        if footage["id"] not in used:
-            path = await ensure_footage_file(footage)
-            if path:
-                used.add(footage["id"])
-                print(f"  footage by {footage['credit']} on Pexels: {footage['pageUrl']}")
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+            found = await client.get(
+                "https://api.pexels.com/videos/search",
+                params={"query": keywords, "orientation": "portrait", "per_page": 10},
+                headers={"Authorization": key},
+            )
+            found.raise_for_status()
+            for video in found.json()["videos"]:
+                files = [f for f in video["video_files"] if f["file_type"] == "video/mp4" and f["width"]]
+                if video["id"] in used or not files:
+                    continue
+                best = min(files, key=lambda f: abs(f["width"] - 1080))
+                clip = await client.get(best["link"])
+                clip.raise_for_status()
+                used.add(video["id"])
+                path = folder / f"stock_{video['id']}.mp4"
+                path.write_bytes(clip.content)
+                print(f"  footage by {video['user']['name']} on Pexels: {video['url']}")
                 return path
+    except (httpx.HTTPError, KeyError, ValueError) as error:
+        print(f"  Pexels did not work ({type(error).__name__}); check pexels_key.txt")
     return None
 
 
@@ -148,10 +166,13 @@ async def make_video(args: argparse.Namespace) -> None:
     if not scenes:
         raise SystemExit("The script has no text.")
     own = sorted(
-        path for path in (args.media.iterdir() if args.media else [])
+        path for path in (args.media.iterdir() if args.media and args.media.is_dir() else [])
         if path.suffix.lower() in IMAGES | VIDEOS
     )
     used: set[int] = set()
+    key = ""
+    if args.key_file and args.key_file.is_file():
+        key = args.key_file.read_text(encoding="utf-8-sig").strip()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory:
         rendered = []
@@ -160,7 +181,7 @@ async def make_video(args: argparse.Namespace) -> None:
             voice = Path(directory) / f"voice_{index}.mp3"
             urdu = re.search(r"[\u0600-\u06ff]", text)
             await speak(text, args.voice or VOICES["ur" if urdu else "en"], voice)
-            visual = own[index % len(own)] if own else await pexels_visual(keywords, used)
+            visual = own[index % len(own)] if own else await pexels_visual(keywords, key, used, Path(directory))
             if visual is None:
                 print("  no footage found, using a plain background")
             scene = Path(directory) / f"scene_{index}.mp4"
@@ -176,6 +197,7 @@ def main() -> None:
     parser.add_argument("-o", "--output", type=Path, default=Path("video.mp4"))
     parser.add_argument("--media", type=Path, help="folder of your own videos and images")
     parser.add_argument("--music", type=Path, help="background track you are allowed to use")
+    parser.add_argument("--key-file", type=Path, help="text file holding a Pexels API key")
     parser.add_argument("--voice", help="edge-tts voice name, e.g. ur-PK-AsadNeural")
     asyncio.run(make_video(parser.parse_args()))
 

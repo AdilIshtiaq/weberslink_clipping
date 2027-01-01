@@ -28,3 +28,7 @@ docs/youtube-provider-registry*.json
 
 # Script-to-video inputs and outputs
 /videos/
+
+# Video maker: private key and generated video
+tools/video-maker/pexels_key.txt
+tools/video-maker/video.mp4
