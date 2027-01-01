@@ -31,10 +31,16 @@ WORKDIR /app
 # Copy pyproject.toml and uv.lock for dependency installation
 COPY pyproject.toml uv.lock* ./
 
-# New self-hosted setups can select CPU wheels without changing legacy builds.
-ARG BACKEND_CPU_ONLY=false
+# Local Whisper (and torch) is installed only when it is the transcription
+# provider or BACKEND_WHISPER=true. CPU wheels by default; set
+# BACKEND_CPU_ONLY=false for the CUDA build.
+ARG BACKEND_CPU_ONLY=true
+ARG BACKEND_WHISPER=false
+ARG TRANSCRIPTION_PROVIDER=assemblyai
 RUN uv venv .venv && \
-    if [ "$BACKEND_CPU_ONLY" = "true" ]; then \
+    if [ "$BACKEND_WHISPER" != "true" ] && [ "$TRANSCRIPTION_PROVIDER" != "whisper" ]; then \
+      uv sync --frozen; \
+    elif [ "$BACKEND_CPU_ONLY" = "true" ]; then \
       uv sync --frozen --extra cpu; \
     else \
       uv sync --frozen --extra cuda; \

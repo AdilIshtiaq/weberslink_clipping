@@ -1668,6 +1668,7 @@ def render_reframed_clip_ffmpeg(
     vertical_plan: Optional[Tuple[str, str]] = None,
     speaker_plan: Optional[Dict[str, Any]] = None,
     broll_overlays: Optional[List[Dict[str, Any]]] = None,
+    max_short_side: Optional[int] = None,
 ) -> Tuple[bool, int, int]:
     """Render the final framed clip and (optionally) burn subtitles in one pass.
 
@@ -1676,6 +1677,11 @@ def render_reframed_clip_ffmpeg(
     output and loudness-normalised audio. ``broll_overlays`` (path, start and
     duration on the clip timeline) are composited over the framed picture and
     under the captions.
+
+    ``max_short_side`` downscales vertical layouts in the same pass, after the
+    captions are drawn. Original format ignores it (the caller's
+    ``cap_video_short_side`` handles that). The returned size is the layout
+    size, before any downscale.
     """
     width, height = ffprobe_video_size(input_path)
     has_audio = ffprobe_has_audio(input_path)
@@ -1760,6 +1766,13 @@ def render_reframed_clip_ffmpeg(
             str(output_path),
         ]
         return run_ffmpeg_command(command).returncode == 0, out_w, out_h
+
+    # Every layout below is 1080x1920 and appends `subs` last, so a lower
+    # output resolution rides along and needs no second encode.
+    if max_short_side and max_short_side < 1080:
+        cap_h = round_to_even(round(1920 * max_short_side / 1080))
+        scale = f"scale={round_to_even(max_short_side)}:{cap_h}:flags=lanczos,setsar=1"
+        subs = f"{subs},{scale}" if subs else scale
 
     # A caller that already built the split or pan plan (the editor) skips a
     # second face pass and renders that exact layout.

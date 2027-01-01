@@ -4,6 +4,7 @@ import subprocess
 import pytest
 
 from src.media.ffmpeg import cap_video_short_side, ffprobe_has_audio, ffprobe_video_size
+from src.media.reframing import render_reframed_clip_ffmpeg
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is required")
 
@@ -48,3 +49,16 @@ def test_landscape_original_format_caps_its_height(tmp_path):
     cap_video_short_side(clip, 720)
 
     assert ffprobe_video_size(clip) == (1280, 720)
+
+
+def test_reframed_render_downscales_in_the_same_pass(tmp_path):
+    source = _clip(tmp_path / "source.mp4", 1280, 720)
+    output = tmp_path / "out.mp4"
+
+    ok, _, _ = render_reframed_clip_ffmpeg(
+        source, output, "vertical_fit", max_short_side=720
+    )
+
+    assert ok
+    assert ffprobe_video_size(output) == (720, 1280)
+    assert ffprobe_has_audio(output)

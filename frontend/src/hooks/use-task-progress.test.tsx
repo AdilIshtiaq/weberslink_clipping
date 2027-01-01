@@ -38,6 +38,17 @@ describe("generation progress recovery", () => {
     unmount();
   });
 
+  it("polls slowly while the stream is connected", async () => {
+    const refresh = vi.fn().mockResolvedValue(true);
+    const { unmount } = renderHook(() => useTaskProgress({ taskId: "one", active: true, refresh, onProgress: vi.fn(), onClip: vi.fn() }));
+    act(() => { FakeEventSource.instances[0].onopen?.(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(25_000); });
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   it("recovers malformed events and never overlaps background requests", async () => {
     let resolve!: () => void;
     const refresh = vi.fn(() => new Promise<void>((done) => { resolve = done; }));

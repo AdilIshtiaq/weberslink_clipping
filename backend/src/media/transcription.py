@@ -178,7 +178,8 @@ def _get_whisper_model(model_name: str = "base"):
     """Load and cache a Whisper model by name."""
     if not _WHISPER_AVAILABLE:
         raise RuntimeError(
-            "Whisper is not installed. Install it with: uv add openai-whisper"
+            "Whisper is not installed. Run `uv sync --extra cpu`, or rebuild Docker "
+            "with BACKEND_WHISPER=true."
         )
     if model_name not in _WHISPER_MODEL_CACHE:
         logger.info("Loading Whisper model: %s", model_name)

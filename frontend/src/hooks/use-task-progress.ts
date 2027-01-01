@@ -23,16 +23,23 @@ export function useTaskProgress<T>({ taskId, active, refresh, onProgress, onClip
     }
     let disposed = false;
     let refreshing = false;
+    let connected = false;
+    let lastRefresh = Date.now();
     const reconcile = async () => {
       if (disposed || refreshing) return;
       refreshing = true;
+      lastRefresh = Date.now();
       try { await callbacks.current.refresh(); }
       catch { /* Keep retrying; a transport failure is not a failed generation. */ }
       finally { refreshing = false; }
     };
     const source = new EventSource(`/api/tasks/${taskId}/progress`);
-    source.onopen = () => setReconnecting(false);
+    source.onopen = () => {
+      connected = true;
+      setReconnecting(false);
+    };
     source.onerror = () => {
+      connected = false;
       setReconnecting(true);
       void reconcile();
       // Leave the source open so the browser reconnects with its retry policy.
@@ -59,7 +66,10 @@ export function useTaskProgress<T>({ taskId, active, refresh, onProgress, onClip
       source.close();
       void reconcile();
     });
-    const timer = window.setInterval(() => { void reconcile(); }, 5000);
+    // Poll every 5s only while the stream is down; a live one needs a rare safety check.
+    const timer = window.setInterval(() => {
+      if (!connected || Date.now() - lastRefresh >= 30_000) void reconcile();
+    }, 5000);
     const onVisible = () => { if (document.visibilityState === "visible") void reconcile(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onVisible);

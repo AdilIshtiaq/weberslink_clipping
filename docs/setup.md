@@ -109,21 +109,19 @@ values for a production image requires rebuilding the frontend.
 
 ### CPU-only Docker builds (including Apple Silicon)
 
-The current template sets `BACKEND_CPU_ONLY=true`, selecting the locked
-CPU-only Torch wheels for both backend and worker. Existing `.env` files
-without the setting keep the legacy CUDA dependency path. To opt in:
+Images use AssemblyAI by default and do not install local Whisper or Torch. To
+include them, set this in the root `.env` (or set `BACKEND_WHISPER=true` if you
+choose the provider somewhere else):
 
 ```env
-BACKEND_CPU_ONLY=true
+TRANSCRIPTION_PROVIDER=whisper
 ```
 
-Then run `docker compose up -d --build backend worker`. Changing
-`TRANSCRIPTION_PROVIDER` alone does not change the installed Torch variant.
-`BACKEND_CPU_ONLY` avoids NVIDIA downloads. It does not enable Apple GPU
-acceleration. GPU deployments should retain `BACKEND_CPU_ONLY=false` and their
-existing GPU runtime configuration. Local Python users can select
-`uv sync --extra cpu` or `uv sync --extra cuda`; these extras are mutually
-exclusive.
+Then run `docker compose up -d --build`. The build uses CPU-only Torch wheels.
+On an NVIDIA GPU host, also set `BACKEND_CPU_ONLY=false` and keep your GPU
+runtime configuration. `BACKEND_CPU_ONLY` does not enable Apple GPU
+acceleration. Local Python users can select `uv sync --extra cpu` or
+`uv sync --extra cuda` to get Whisper; these extras are mutually exclusive.
 
 Backend and worker images default to `linux/amd64` (`BACKEND_PLATFORM`). On
 Apple Silicon, Docker runs that image under emulation. yt-dlp's YouTube

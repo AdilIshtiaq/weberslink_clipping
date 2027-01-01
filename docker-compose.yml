@@ -103,7 +103,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-false}
+        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-true}
+        BACKEND_WHISPER: ${BACKEND_WHISPER:-false}
+        TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-assemblyai}
     container_name: supoclip-backend
     # linux/amd64 by default, including on Apple Silicon (emulated). Set
     # BACKEND_PLATFORM=linux/arm64 with BACKEND_CPU_ONLY=true for a native
@@ -297,7 +299,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-false}
+        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-true}
+        BACKEND_WHISPER: ${BACKEND_WHISPER:-false}
+        TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-assemblyai}
     container_name: supoclip-worker
     # Same platform override as the backend service.
     platform: "${BACKEND_PLATFORM:-linux/amd64}"
@@ -472,7 +476,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-false}
+        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-true}
+        BACKEND_WHISPER: ${BACKEND_WHISPER:-false}
+        TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-assemblyai}
     container_name: supoclip-cron-worker
     platform: "${BACKEND_PLATFORM:-linux/amd64}"
     command: [".venv/bin/arq", "src.workers.cron_worker.CronWorkerSettings"]
@@ -504,7 +510,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-false}
+        BACKEND_CPU_ONLY: ${BACKEND_CPU_ONLY:-true}
+        BACKEND_WHISPER: ${BACKEND_WHISPER:-false}
+        TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-assemblyai}
     container_name: supoclip-ai-worker
     platform: "${BACKEND_PLATFORM:-linux/amd64}"
     command: [".venv/bin/arq", "src.workers.ai_worker.AIWorkerSettings"]
