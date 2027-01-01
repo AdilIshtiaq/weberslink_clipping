@@ -208,7 +208,7 @@ def initial_caption_style(
     }
 
 
-def generated_emphasis(words: list[dict], task: dict) -> set[int]:
+def generated_emphasis(words: list[dict], task: dict, cues: list[dict] | None = None) -> set[int]:
     """Words the generated clip accented (power words, numbers, emoji words).
 
     The editor seeds them as highlights so users see and can toggle them.
@@ -220,6 +220,7 @@ def generated_emphasis(words: list[dict], task: dict) -> set[int]:
     template = get_template(task.get("caption_template") or "default")
     _, emphasis = annotate_caption_words(
         words,
+        cues,
         enable_emoji=bool(template.get("emoji", True)) and emoji_rendering_supported(),
         enable_emphasis=template.get("animation", "karaoke") != "none",
     )
@@ -473,7 +474,7 @@ async def prepare_editor(ctx, task_id: str, clip_id: str, filename: str):
         get_words_for_keep_ranges,
     )
     from ..clip_editor import _caption_words_with_timings, caption_tokens
-    from ..clip_source_map import load_clip_caption_settings, load_clip_output_offsets, clip_source_map_path
+    from ..clip_source_map import load_clip_caption_cues, load_clip_caption_settings, load_clip_output_offsets, clip_source_map_path
     from ..youtube_source import local_ranges_for
 
     directory = editor_dir(get_config().temp_dir, task_id, clip_id, filename)
@@ -604,7 +605,7 @@ async def prepare_editor(ctx, task_id: str, clip_id: str, filename: str):
                 caption_tokens(clip.get("text") or "", timed), timed, metadata["duration"]
             )
             duration = metadata["duration"]
-            emphasis = generated_emphasis(words, task)
+            emphasis = generated_emphasis(words, task, load_clip_caption_cues(caption_path))
             original_format = output_format == "original"
             # Vertical clips are generated at 1080x1920; "original" keeps the source size.
             # A baked split or stack is already 1080x1920, so this vertical cover

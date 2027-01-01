@@ -146,6 +146,20 @@ def load_clip_caption_settings(clip_path: Path) -> dict | None:
         return None
 
 
+def save_clip_caption_cues(clip_path: Path, cues: list[dict]) -> None:
+    """Remember the AI's accent words so the editor highlights the same ones."""
+    path = clip_source_map_path(clip_path)
+    payload = _read_payload(path) or {"version": SOURCE_MAP_VERSION}
+    payload["caption_cues"] = cues
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def load_clip_caption_cues(clip_path: Path) -> list[dict]:
+    payload = _read_payload(clip_source_map_path(clip_path)) or {}
+    cues = payload.get("caption_cues")
+    return cues if isinstance(cues, list) else []
+
+
 def save_clip_broll(clip_path: Path, placements: list[dict] | None) -> None:
     """Store the clip's B-roll placements (clip seconds) next to its source map."""
     path = clip_source_map_path(clip_path)

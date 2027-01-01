@@ -1,0 +1,13 @@
+# Web app with hot reload:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+services:
+  frontend:
+    build:
+      target: development
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - ./frontend/prisma:/app/prisma
+      - ./CHANGELOG.md:/app/CHANGELOG.md:ro
+    environment:
+      - NODE_ENV=development

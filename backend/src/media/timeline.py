@@ -747,8 +747,37 @@ def parse_transcript_lines(transcript: str) -> List[Dict[str, Any]]:
     return lines
 
 
-def detect_audio_peak_times(video_path: Path, max_peaks: int = 8) -> List[float]:
-    """Find approximate one-second audio energy peaks with ffmpeg astats."""
+AUDIO_BASELINE_SECONDS = 30
+AUDIO_PEAK_MIN_DB = 6.0
+
+
+def _loudness_peaks(samples: List[Tuple[float, float]], max_peaks: int) -> List[float]:
+    """Times that stand out from the loudness around them (laughter, raised voices)."""
+    rises: List[Tuple[float, float]] = []
+    left = right = 0
+    for timestamp, level in samples:
+        while samples[left][0] < timestamp - AUDIO_BASELINE_SECONDS:
+            left += 1
+        while right < len(samples) and samples[right][0] <= timestamp + AUDIO_BASELINE_SECONDS:
+            right += 1
+        around = sorted(value for _, value in samples[left:right])
+        rise = level - around[len(around) // 2]
+        if rise >= AUDIO_PEAK_MIN_DB:
+            rises.append((rise, timestamp))
+    peaks: List[float] = []
+    for _, timestamp in sorted(rises, reverse=True):
+        if all(abs(timestamp - existing) >= 4.0 for existing in peaks):
+            peaks.append(timestamp)
+        if len(peaks) >= max_peaks:
+            break
+    return sorted(peaks)
+
+
+def detect_audio_peak_times(video_path: Path, max_peaks: Optional[int] = None) -> List[float]:
+    """Find one-second windows much louder than the half minute around them.
+
+    ``max_peaks`` defaults to one per minute of audio, between 8 and 60.
+    """
     audio_stream = select_audio_stream_index(video_path)
     if audio_stream is None:
         return []
@@ -760,7 +789,9 @@ def detect_audio_peak_times(video_path: Path, max_peaks: int = 8) -> List[float]
             "-map",
             f"0:a:{audio_stream}",
             "-af",
-            "astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level",
+            # 8000 samples at 8 kHz: each measurement covers one second.
+            "aresample=8000,asetnsamples=n=8000,astats=metadata=1:reset=1,"
+            "ametadata=print:key=lavfi.astats.Overall.RMS_level",
             "-f",
             "null",
             "-",
@@ -785,16 +816,14 @@ def detect_audio_peak_times(video_path: Path, max_peaks: int = 8) -> List[float]
                 pass
             current_time = None
 
-    if not samples:
-        return []
-    samples.sort(key=lambda item: item[1], reverse=True)
-    peaks: List[float] = []
-    for timestamp, _ in samples:
-        if all(abs(timestamp - existing) >= 4.0 for existing in peaks):
-            peaks.append(timestamp)
-        if len(peaks) >= max_peaks:
-            break
-    return sorted(peaks)
+    if max_peaks is None:
+        max_peaks = min(60, max(8, len(samples) // 60))
+    return _loudness_peaks(samples, max_peaks)
+
+
+def _words_per_second(line: Dict[str, Any]) -> float:
+    seconds = line["end"] - line["start"]
+    return len(line["text"].split()) / seconds if seconds >= 2 else 0.0
 
 
 def build_clip_signal_summary(video_path: Path, transcript: str) -> str:
@@ -811,6 +840,8 @@ def build_clip_signal_summary(video_path: Path, transcript: str) -> str:
     )
     candidates: List[Tuple[float, Dict[str, Any], str]] = []
     audio_peaks = detect_audio_peak_times(video_path)
+    rates = sorted(rate for rate in map(_words_per_second, transcript_lines) if rate)
+    typical_rate = rates[len(rates) // 2] if rates else 0.0
 
     for idx, line in enumerate(transcript_lines):
         text = line["text"]
@@ -848,6 +879,9 @@ def build_clip_signal_summary(video_path: Path, transcript: str) -> str:
         if any(line["start"] <= peak <= line["end"] for peak in audio_peaks):
             score += 1.25
             reasons.append("audio energy peak")
+        if typical_rate and _words_per_second(line) >= typical_rate * 1.35:
+            score += 1.0
+            reasons.append("fast delivery")
 
         if score > 0:
             candidates.append((score, line, ", ".join(reasons)))
@@ -856,7 +890,15 @@ def build_clip_signal_summary(video_path: Path, transcript: str) -> str:
     summary_lines = [
         "Deterministic clip-worthiness signals to consider before ranking:",
     ]
-    for score, line, reason in candidates[:12]:
+    # Up to 12 hints per 10 minutes, so long videos are covered throughout.
+    per_block: Dict[int, int] = {}
+    chosen = []
+    for item in candidates:
+        block = int(item[1]["start"] // 600)
+        if per_block.get(block, 0) < 12:
+            per_block[block] = per_block.get(block, 0) + 1
+            chosen.append(item)
+    for score, line, reason in sorted(chosen, key=lambda item: item[1]["start"]):
         summary_lines.append(
             f"- [{line['start_label']} - {line['end_label']}] score={score:.1f}: {reason}; {line['text']}"
         )

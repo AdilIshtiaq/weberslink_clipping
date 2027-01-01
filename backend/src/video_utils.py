@@ -279,6 +279,8 @@ def create_optimized_clip(
     broll_overlays: Optional[List[Dict[str, Any]]] = None,
     output_offsets: Optional[List[float]] = None,
     point_labels: Optional[List[Dict[str, Any]]] = None,
+    max_short_side: Optional[int] = None,
+    caption_cues: Optional[List[Dict[str, Any]]] = None,
 ) -> bool:
     """Create clip with optional subtitles. output_format: 'vertical' (9:16) or 'original' (keep source size).
 
@@ -471,6 +473,7 @@ def create_optimized_clip(
                 caption_layout_report=layout_report,
                 **offsets_kwargs,
                 **labels_kwargs,
+                **({"caption_cues": caption_cues} if caption_cues else {}),
             ):
                 burn_ass_path = ass_path
                 fonts_dir = ass_fonts_dir(
@@ -488,6 +491,7 @@ def create_optimized_clip(
                     speaker_words=speaker_words,
                     vertical_plan=vertical_plan,
                     broll_overlays=overlays,
+                    max_short_side=max_short_side,
                 )[0]
 
             framed_ok = render(broll_overlays)

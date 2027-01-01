@@ -372,6 +372,9 @@ def _get_transcript_with_assemblyai(
         language_code=language or None,
         language_detection=None if language else True,
     )
+    key_terms = getattr(runtime_config, "transcription_key_terms", None)
+    if key_terms:
+        config_obj.raw.keyterms_prompt = list(key_terms)
 
     try:
         logger.info("Starting AssemblyAI transcription")

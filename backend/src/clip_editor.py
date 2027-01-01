@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
+import json
 import subprocess
 import tempfile
 import threading
@@ -487,6 +488,43 @@ def _export_with_progress(
         )
 
 
+def _matches_preset(input_path: Path, preset: ExportPreset) -> bool:
+    """Whether the file already meets the preset, so re-encoding would only lose quality."""
+    try:
+        streams = json.loads(
+            subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-of", "json", "-show_entries",
+                    "stream=codec_type,codec_name,width,height,pix_fmt,bit_rate,"
+                    "sample_aspect_ratio,avg_frame_rate",
+                    str(input_path),
+                ],
+                check=True, capture_output=True, text=True,
+            ).stdout
+        )["streams"]
+        video = [s for s in streams if s["codec_type"] == "video"]
+        audio = [s for s in streams if s["codec_type"] == "audio"]
+        if len(video) != 1 or len(audio) > 1:
+            return False
+        picture = video[0]
+        frames, seconds = map(int, picture["avg_frame_rate"].split("/"))
+        bits = lambda rate: int(rate.rstrip("M")) * 1_000_000 if rate.endswith("M") else int(rate.rstrip("k")) * 1000
+        return (
+            picture["codec_name"] == "h264"
+            and picture["pix_fmt"] == "yuv420p"
+            and (picture["width"], picture["height"]) == (preset.width, preset.height)
+            and picture.get("sample_aspect_ratio", "1:1") == "1:1"
+            and frames / seconds <= MAX_OUTPUT_FPS + FPS_EPSILON
+            and int(picture["bit_rate"]) <= bits(preset.video_bitrate)
+            and all(
+                s["codec_name"] == "aac" and int(s["bit_rate"]) <= bits(preset.audio_bitrate) * 1.1
+                for s in audio
+            )
+        )
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, ZeroDivisionError):
+        return False
+
+
 def export_with_preset(
     input_path: Path,
     output_dir: Path,
@@ -543,6 +581,13 @@ def export_with_preset(
         "+faststart",
         str(destination),
     ]
+    # Only a file already at the preset's size is worth the closer look.
+    size = (getattr(geometry, "display_width", None), getattr(geometry, "display_height", None))
+    if size == (preset.width, preset.height) and _matches_preset(input_path, preset):
+        command = [
+            "ffmpeg", "-y", "-i", str(input_path), "-map", "0:v:0", "-map", "0:a?",
+            "-c", "copy", "-movflags", "+faststart", str(destination),
+        ]
     if on_progress is None and should_stop is None:
         _run(command)
     else:

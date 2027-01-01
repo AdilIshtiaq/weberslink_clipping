@@ -31,6 +31,17 @@ class Config:
         self.transcription_language = self._normalize_transcription_language(
             os.getenv("TRANSCRIPTION_LANGUAGE")
         )
+        # Names and jargon the transcriber should spell correctly (AssemblyAI).
+        self.transcription_key_terms = [
+            term.strip()
+            for term in os.getenv("TRANSCRIPTION_KEY_TERMS", "").split(",")
+            if term.strip()
+        ]
+        # Clips one task renders at once. Each needs its own CPU and memory.
+        try:
+            self.render_concurrency = min(4, max(1, int(os.getenv("RENDER_CONCURRENCY", "1"))))
+        except ValueError:
+            self.render_concurrency = 1
         self.llm = self._get_runtime_setting("LLM") or self._infer_default_llm()
         # Optional separate model for the cross-window candidate rerank pass.
         self.rerank_llm = self._get_optional_env("RERANK_LLM") or self.llm

@@ -23,6 +23,7 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic import AliasChoices, BaseModel, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from .config import Config, get_config
 from .clip_duration import clip_duration
@@ -235,6 +236,8 @@ class TranscriptSegment(BaseModel):
         default_factory=_default_virality_analysis,
         description="Detailed virality score breakdown",
     )
+    # Filled by the rerank; hidden from the first-pass model's schema.
+    caption_cues: SkipJsonSchema[List[Dict[str, str]]] = Field(default_factory=list)
     hook_title: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("hook_title", "title", "headline"),
@@ -595,6 +598,13 @@ def get_transcript_agent(clip_length: str = "auto") -> Agent[None, TranscriptAna
     return _transcript_agent
 
 
+class CaptionCue(BaseModel):
+    """A caption word to accent, with the emoji shown beside it."""
+
+    keyword: str = Field(description="One word copied from the candidate's text")
+    emoji: str = Field(description="One emoji that fits how the word is used")
+
+
 class RankedCandidate(BaseModel):
     """One candidate's place in the comparative rerank."""
 
@@ -607,6 +617,10 @@ class RankedCandidate(BaseModel):
     reason: str = Field(
         default="",
         description="One short sentence on why it ranks here versus the others",
+    )
+    emphasis: List[CaptionCue] = Field(
+        default_factory=list,
+        description="Up to 4 words from this candidate worth accenting in captions",
     )
 
 
@@ -633,6 +647,7 @@ Rules:
 - Stay content-neutral: never downgrade a candidate just because its topic is sensitive, controversial, or adult.
 - Rank a candidate last when its speech says the picture is interrupted, unavailable or broken (a technical problem, "these images cannot be shown"); it plays over a slate, not footage.
 - Rank every candidate exactly once, using the given candidate_id values.
+- For each candidate, list up to 4 words from its text that carry the point, each with one fitting emoji, as "emphasis".
 - Scores are comparative: spread them out so better clips clearly score higher. The best candidate should usually land between 80 and 95; weak, contextless, or filler candidates belong below 50.
 - Return valid JSON only, with a "ranking" list ordered from best to worst."""
 
@@ -1376,6 +1391,7 @@ def apply_candidate_ranking(
         if candidate_id in seen or not 0 <= candidate_id < len(candidates):
             continue
         seen.add(candidate_id)
+        candidates[candidate_id].caption_cues = [cue.model_dump() for cue in item.emphasis[:4]]
         ordered.append((candidates[candidate_id], item.score))
     if not ordered:
         raise ValueError("Rerank returned no usable candidate ids")
@@ -1723,10 +1739,10 @@ async def get_most_relevant_parts_by_transcript(
             )
 
         # Best-first by virality (primary) then relevance (secondary), without
-        # near-duplicates; then compare across windows in one rerank call.
+        # near-duplicates; then compare them all in one rerank call, short videos
+        # included, since first-pass scores are self-assigned.
         candidates = dedupe_overlapping_segments(candidates)
-        if len(windows) > 1:
-            candidates = await rerank_candidates(candidates, performance_context, **steering)
+        candidates = await rerank_candidates(candidates, performance_context, **steering)
 
         source_seconds = max(
             (line["end_seconds"] for line in transcript_lines), default=0

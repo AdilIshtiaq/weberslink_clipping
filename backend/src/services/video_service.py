@@ -61,6 +61,7 @@ from ..broll import BRollSession, broll_configured, broll_overlays_for, plan_cli
 from ..clip_source_map import (
     normalize_source_ranges,
     save_clip_broll,
+    save_clip_caption_cues,
     save_clip_source_ranges,
 )
 from ..ai import get_most_relevant_parts_by_transcript, max_final_clips_for_duration
@@ -1044,6 +1045,7 @@ class VideoService:
                 layout_report=render_report,
                 broll_overlays=broll_overlays,
                 **({"max_short_side": max_short_side} if max_short_side else {}),
+                **({"caption_cues": segment["caption_cues"]} if segment.get("caption_cues") else {}),
                 **({"output_offsets": output_offsets} if output_offsets is not None else {}),
                 **({"point_labels": point_labels} if point_labels else {}),
             )
@@ -1066,6 +1068,8 @@ class VideoService:
                 clip_path, keep_ranges, output_offsets or output_offsets_for_ranges(keep_ranges)
             )
             save_clip_broll(clip_path, broll_placements)
+            if segment.get("caption_cues"):
+                save_clip_caption_cues(clip_path, segment["caption_cues"])
             if render_report.get("caption_y") is not None:
                 from ..clip_source_map import save_clip_caption_settings
                 save_clip_caption_settings(clip_path, {"position_y": render_report["caption_y"], "position_is_center": True})
@@ -1273,6 +1277,12 @@ class VideoService:
                     "hook_end_time": getattr(segment, "hook_end_time", None),
                 }
 
+            cues = (
+                segment.get("caption_cues") if isinstance(segment, dict)
+                else getattr(segment, "caption_cues", None)
+            )
+            if cues:
+                segment_payload["caption_cues"] = cues
             segment_payload["text"] = VideoService._ground_segment_text(
                 segment_payload,
                 transcript_data,

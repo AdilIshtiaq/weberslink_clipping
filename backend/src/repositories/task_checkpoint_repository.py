@@ -21,6 +21,8 @@ def checkpoint_input_key(url: str, source_type: str, processing_mode: str,
         "transcription_language": getattr(config, "transcription_language", ""),
         "whisper_model": getattr(config, "whisper_model", ""),
     }
+    if key_terms := getattr(config, "transcription_key_terms", None):
+        inputs["transcription_key_terms"] = key_terms
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 

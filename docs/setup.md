@@ -107,6 +107,9 @@ values for a production image requires rebuilding the frontend.
 
 ## What Docker Starts
 
+The web app runs as a production build. For hot reload while developing, add the
+override file: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.
+
 ### CPU-only Docker builds (including Apple Silicon)
 
 Images use AssemblyAI by default and do not install local Whisper or Torch. To

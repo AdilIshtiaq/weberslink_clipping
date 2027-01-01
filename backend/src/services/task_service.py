@@ -492,6 +492,8 @@ class TaskService(ClipEditingMixin):
         # in temp/ until the disk fills and later tasks fail.
         video_path: Optional[Path] = None
         pending_clip_path: Optional[Path] = None
+        # Renders started ahead of the save loop, which still saves them in order.
+        ahead: Dict[int, asyncio.Task] = {}
         clips_output_dir = Path(self.config.temp_dir) / "clips"
         spec: Optional[WorkflowSpec] = None
         # Finished output from an earlier attempt, which may carry edits, exports
@@ -756,6 +758,40 @@ class TaskService(ClipEditingMixin):
             noun = OUTPUT_NOUNS.get(spec.workflow, "clip")
             rendered_meta: list[tuple[Dict[str, Any], list]] = []
 
+            concurrency = getattr(get_config(), "render_concurrency", 1)
+            concurrency = concurrency if isinstance(concurrency, int) else 1
+
+            def start_render(index: int) -> asyncio.Task:
+                segment = segments_to_render[index]
+                # A partial download is a concatenated timeline. Render against
+                # local timestamps, then store the clip against the source.
+                render_segment = localize_segment(segment, time_map) if time_map else segment
+                # A planned output carries its own cap (a 90s recap is not cut at 60s).
+                max_clip_seconds = (
+                    float(segment["max_seconds"])
+                    if segment.get("max_seconds")
+                    else clip_duration(clip_length).maximum
+                )
+                return asyncio.ensure_future(
+                    self.video_service.create_single_clip(
+                        video_path,
+                        render_segment,
+                        index,
+                        clips_output_dir,
+                        font_family,
+                        font_size,
+                        font_color,
+                        caption_template,
+                        output_format,
+                        add_subtitles,
+                        normalized_cleanup_settings,
+                        max_short_side=output_short_side,
+                        max_clip_seconds=max_clip_seconds,
+                        include_broll=include_broll,
+                        broll_session=broll_session,
+                    )
+                )
+
             for i, segment in enumerate(segments_to_render):
                 # Check cancellation
                 await check_cancelled()
@@ -771,41 +807,18 @@ class TaskService(ClipEditingMixin):
                     f"Creating {noun} {i + 1}/{total_clips}...",
                 )
 
-                # A partial download is a concatenated timeline. Render against
-                # local timestamps, then store the clip against the source.
-                render_segment = localize_segment(segment, time_map) if time_map else segment
-                # A planned output carries its own cap (a 90s recap is not cut at 60s).
-                max_clip_seconds = (
-                    float(segment["max_seconds"])
-                    if segment.get("max_seconds")
-                    else clip_duration(clip_length).maximum
-                )
-
-                async def render_clip():
-                    return await self.video_service.create_single_clip(
-                        video_path,
-                        render_segment,
-                        i,
-                        clips_output_dir,
-                        font_family,
-                        font_size,
-                        font_color,
-                        caption_template,
-                        output_format,
-                        add_subtitles,
-                        normalized_cleanup_settings,
-                        max_short_side=output_short_side,
-                        max_clip_seconds=max_clip_seconds,
-                        include_broll=include_broll,
-                        broll_session=broll_session,
-                    )
-
-                clip_info = await render_clip()
+                upcoming = [
+                    index for index in range(i, total_clips) if index + 1 not in completed_positions
+                ][:concurrency]
+                for index in upcoming:
+                    if index not in ahead:
+                        ahead[index] = start_render(index)
+                clip_info = await ahead.pop(i)
                 if clip_info is None and segment.get("required"):
                     # A series without part 3 is not a series: try once more, then fail loudly.
                     await check_cancelled()
                     logger.warning("Required %s %d failed to render; retrying once", noun, i + 1)
-                    clip_info = await render_clip()
+                    clip_info = await start_render(i)
                     if clip_info is None:
                         raise WorkflowError(
                             "render_incomplete", _render_failure_message(spec, segment)
@@ -1022,6 +1035,12 @@ class TaskService(ClipEditingMixin):
                     logger.exception("Could not publish task failure for %s", task_id)
             raise
         finally:
+            # A failed or cancelled task may still have renders in flight. Their
+            # threads cannot be stopped, so wait before removing the source.
+            for unsaved in await asyncio.gather(*ahead.values(), return_exceptions=True):
+                if isinstance(unsaved, dict) and unsaved.get("path"):
+                    Path(unsaved["path"]).unlink(missing_ok=True)
+                    Path(unsaved["path"]).with_suffix(".source_map.json").unlink(missing_ok=True)
             await run_in_thread(self._cleanup_source_video, video_path, source_type, url)
             if source_type in {"twitch", "kick"}:
                 # Also handles failures before process_video_complete returns a
